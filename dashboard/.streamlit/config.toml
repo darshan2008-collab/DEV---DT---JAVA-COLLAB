@@ -1,10 +1,50 @@
 [theme]
+# Design tokens (VectorLab UX rules). Mirrored in components/icons.py (CSS :root).
+# 60-30-10: backgroundColor is the L0 canvas, secondaryBackgroundColor the L1 panels, primaryColor the one accent.
 base = "light"
-primaryColor = "#0284C7"
-backgroundColor = "#F8FAFC"
+primaryColor = "#0B5B3A"
+backgroundColor = "#F3F5F1"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#0F172A"
-font = "sans serif"
+textColor = "#14281F"
+linkColor = "#0B5B3A"
+borderColor = "#DCE2DD"
+dataframeBorderColor = "#DCE2DD"
+dataframeHeaderBackgroundColor = "#E9EDE8"
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "4px"
+buttonRadius = "4px"
+
+# One family, three weights (400 / 500 / 600). Sizes: 12 / 14 / 16 px plus a Minor Third heading scale.
+font = "Barlow:https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap, sans-serif"
+headingFont = "Barlow:https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap, sans-serif"
+baseFontSize = 16
+baseFontWeight = 400
+headingFontSizes = ["2.074rem", "1.728rem", "1.44rem", "1.2rem", "1rem", "0.875rem"]
+headingFontWeights = [600, 600, 600, 500, 500, 500]
+metricValueFontSize = "1.728rem"
+metricValueFontWeight = 600
+
+# Status colours are the traffic-signal triad and nothing else.
+greenColor = "#0E7C47"
+orangeColor = "#8F5200"
+yellowColor = "#F2A900"
+redColor = "#C62828"
+blueColor = "#2B6F83"
+violetColor = "#7A4E8C"
+grayColor = "#5C6E64"
+
+# Categorical series avoid red / amber / signal green so they never read as status.
+chartCategoricalColors = ["#0B5B3A", "#2B6F83", "#7A4E8C", "#8A9A90", "#9A6B3F", "#5B7FA6"]
+chartSequentialColors = ["#EAF4EE", "#D2E8DB", "#B5D8C4", "#95C6AA", "#72B190", "#4FA77C", "#2E8F61", "#1A7A4F", "#0B5B3A", "#084A2F"]
+
+[theme.sidebar]
+# The sidebar is an L1 structural surface; the accent appears only on the active destination.
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F5F1"
+textColor = "#14281F"
+primaryColor = "#0B5B3A"
+borderColor = "#DCE2DD"
 
 [server]
 headless = true

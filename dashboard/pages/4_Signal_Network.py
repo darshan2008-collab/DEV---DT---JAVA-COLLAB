@@ -28,15 +28,26 @@ from components.api_client import (
 st.set_page_config(
     page_title="Signal Priority Network & ESP32 Edge",
     page_icon="S",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="auto"
 )
 
 st.markdown(GLOBAL_LIGHT_THEME_CSS, unsafe_allow_html=True)
 
+from components.interaction import (
+    confirm_destructive, technical_error, field_error, touch, is_touched, check_host,
+    save_draft, draft_value, form_shim,
+)
+
+
+def _esp_ip_changed(name, key):
+    touch(name)
+    save_draft(name, key)
+
 st.markdown(
     render_header(
         "Traffic Signal Priority & ESP32 Edge Network",
-        "Karur Medical District | Microcontroller State Machine, Safe-Phase Transitions & Corridor Preemption",
+        "Microcontroller state machine, safe-phase transitions and corridor preemption across the Karur medical district.",
         SVG_TRAFFIC_LIGHT
     ),
     unsafe_allow_html=True
@@ -63,9 +74,9 @@ with s2:
     st.markdown(render_metric_card("Active Priority", "North-South", "Ambulance Wave Active", "danger"), unsafe_allow_html=True)
 with s3:
     if esp_connected:
-        st.markdown(render_metric_card("ESP32 Controller", "CONNECTED", f"IP: {esp32_ip} | Online", "success"), unsafe_allow_html=True)
+        st.markdown(render_metric_card("ESP32 Controller", "Connected", f"IP {esp32_ip}, online", "success"), unsafe_allow_html=True)
     else:
-        st.markdown(render_metric_card("ESP32 Controller", "DISCONNECTED", "Awaiting Hardware Ping", "warning"), unsafe_allow_html=True)
+        st.markdown(render_metric_card("ESP32 Controller", "Disconnected", "Waiting for a hardware ping", "warning"), unsafe_allow_html=True)
 with s4:
     st.markdown(render_metric_card("Safety Invariant", "100% Enforced", "Yellow 3s + All-Red 2s Hold", "success"), unsafe_allow_html=True)
 with s5:
@@ -82,39 +93,56 @@ with st.container(border=True):
     
     with col_conn1:
         st.markdown("#### Hardware Integration: Connect ESP32 via IP")
+        st.session_state.setdefault("input_esp_ip_addr", draft_value("esp_ip", esp32_ip))
         esp32_ip_input = st.text_input(
-            "Enter your ESP32 Wi-Fi IP Address:",
-            value=esp32_ip,
+            "ESP32 IP address",
             key="input_esp_ip_addr",
-            help="SoftAP default: 192.168.4.1 | Or enter STA IP shown on your OLED Display"
+            placeholder="192.168.4.1",
+            help="The default access-point address is 192.168.4.1. If the ESP32 joined your Wi-Fi, use the STA IP shown on its OLED display.",
+            on_change=_esp_ip_changed,
+            args=("esp_ip", "input_esp_ip_addr"),
         )
+        field_error(check_host(esp32_ip_input) if is_touched("esp_ip") else None)
         st.session_state["esp_ip_addr"] = esp32_ip_input
         esp32_ip = esp32_ip_input
         
     with col_conn2:
         st.write("")
         st.write("")
-        ping_btn = st.button("Test Hardware Connection", use_container_width=True)
-        if ping_btn:
+        ping_btn = st.button("Test hardware connection", use_container_width=True, on_click=touch, args=("esp_ip",))
+        if ping_btn and not check_host(esp32_ip):
             import requests
             try:
                 r = requests.get(f"http://{esp32_ip}/status", timeout=0.6)
                 if r.status_code == 200:
                     st.session_state["esp_connected"] = True
                     esp_connected = True
-                    st.success(f"Connected to ESP32 at {esp32_ip} (HTTP 200 OK)")
+                    st.success(f"Connected to the ESP32 at {esp32_ip}.")
                 else:
                     st.session_state["esp_connected"] = False
-                    st.warning(f"ESP32 returned HTTP {r.status_code}")
+                    technical_error(
+                        f"The ESP32 at {esp32_ip} sent an unexpected reply. Check that its firmware is running, then test the connection again.",
+                        f"HTTP {r.status_code} from http://{esp32_ip}/status",
+                        level="warning",
+                    )
             except Exception as e:
                 st.session_state["esp_connected"] = False
-                st.warning(f"Could not connect to http://{esp32_ip} (Check Wi-Fi network)")
+                technical_error(
+                    f"We couldn't reach the ESP32 at {esp32_ip}. Join the ESP32 Wi-Fi network on this computer, then test the connection again.",
+                    f"{type(e).__name__}: {e}",
+                    level="warning",
+                )
+        form_shim(scroll_to_first_error=bool(ping_btn and check_host(esp32_ip)))
 
     # Dynamic Connection Status Banner & Network Helper
     if st.session_state.get("esp_connected", False):
-        st.success(f"**ESP32 HARDWARE CONNECTED** — Node J2 Online at `http://{esp32_ip}` (OLED & Traffic Light Active)")
+        st.success(f"ESP32 connected at {esp32_ip}. Junction J2 is online.")
     else:
-        st.info(f"**Wi-Fi Connection Guide:**\n- **Option 1 (Direct Hotspot):** Connect laptop Wi-Fi to **`ESP32-AMBULANCE-SIGNAL`** -> IP is **`192.168.4.1`**.\n- **Option 2 (Mobile Hotspot):** If ESP32 is on mobile hotspot **`DARSHAN K`**, check the **STA IP** shown on your OLED display (e.g. `192.168.43.xxx`) and enter it above.")
+        st.info(
+            "**Wi-Fi connection guide**\n"
+            "- **Direct hotspot:** Join the Wi-Fi network `ESP32-AMBULANCE-SIGNAL` on this laptop, then use IP `192.168.4.1`.\n"
+            "- **Mobile hotspot:** If the ESP32 joined the hotspot `DARSHAN K`, enter the STA IP shown on its OLED display, for example `192.168.43.xxx`."
+        )
 
     st.markdown("---")
     st.markdown("#### Direct Physical Traffic Light Switcher (Zero-Lag)")
@@ -140,37 +168,37 @@ with st.container(border=True):
             if r.status_code in [200, 303]:
                 return True, f"Hardware {color_code_up} Active"
         except Exception:
-            return False, f"Could not reach http://{target_ip}"
-        return False, f"Could not reach http://{target_ip}"
+            return False, f"We couldn't reach the ESP32 at {target_ip}. Check the Wi-Fi connection, then try again."
+        return False, f"We couldn't reach the ESP32 at {target_ip}. Check the Wi-Fi connection, then try again."
 
     with col_b1:
-        if st.button("RED Signal (Stop)", use_container_width=True, type="secondary"):
+        if st.button("Set red (stop)", use_container_width=True, type="secondary"):
             ok, m = trigger_esp_fast(esp32_ip, "RED")
-            if ok: st.success("RED ON")
+            if ok: st.success("Red light is on.")
             else: st.warning(m)
             
     with col_b2:
-        if st.button("YELLOW (Clear)", use_container_width=True, type="secondary"):
+        if st.button("Set yellow (clear)", use_container_width=True, type="secondary"):
             ok, m = trigger_esp_fast(esp32_ip, "YELLOW")
-            if ok: st.success("YELLOW ON")
+            if ok: st.success("Yellow light is on.")
             else: st.warning(m)
 
     with col_b3:
-        if st.button("GREEN Priority", use_container_width=True, type="primary"):
+        if st.button("Set green (priority)", use_container_width=True, type="primary"):
             ok, m = trigger_esp_fast(esp32_ip, "GREEN")
-            if ok: st.success("GREEN ON")
+            if ok: st.success("Green light is on.")
             else: st.warning(m)
 
     with col_b4:
-        if st.button("Siren Flasher", use_container_width=True):
+        if st.button("Flash siren", use_container_width=True):
             ok, m = trigger_esp_fast(esp32_ip, "SIREN")
-            if ok: st.info("Siren Active")
+            if ok: st.info("Siren is flashing.")
             else: st.warning(m)
 
     with col_b5:
-        if st.button("Turn OFF All", use_container_width=True):
+        if st.button("Turn off all lights", use_container_width=True):
             ok, m = trigger_esp_fast(esp32_ip, "OFF")
-            if ok: st.info("Signals OFF")
+            if ok: st.info("All lights are off.")
             else: st.warning(m)
 
 st.write("")
@@ -181,25 +209,25 @@ with col_sig_vis:
     ns_widget = render_traffic_light_widget("GREEN")
     ew_widget = render_traffic_light_widget("RED")
     st.html(f"""
-    <div class="signal-telemetry-card" style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; padding:14px 16px; box-shadow:0 1px 3px rgba(15,23,42,0.04); display:flex; flex-direction:column; justify-content:space-between; box-sizing:border-box;">
-        <div style="font-weight:700; font-size:0.90rem; color:#0F172A; display:flex; justify-content:space-between; align-items:center;">
+    <div class="signal-telemetry-card" style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:6px; padding:16px 16px; display:flex; flex-direction:column; justify-content:space-between; box-sizing:border-box;">
+        <div style="font-weight:600; font-size:0.875rem; color:#14281F; display:flex; justify-content:space-between; align-items:center; line-height:1.5;">
             <span>Physical Signal Heads (J2)</span>
-            <span class="badge-success">PREEMPTION ACTIVE</span>
+            <span class="badge-success">Preemption active</span>
         </div>
-        <div style="display:flex; justify-content:space-around; align-items:center; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:8px 6px;">
+        <div style="display:flex; justify-content:space-around; align-items:center; background:#F3F5F1; border:1px solid #D5DCD6; border-radius:4px; padding:8px 8px;">
             <div style="text-align:center;">
-                <div style="font-size:0.68rem; font-weight:700; color:#0F172A; margin-bottom:4px; letter-spacing:0.02em;">NORTH-SOUTH (AMB)</div>
+                <div style="font-size:0.75rem; font-weight:600; color:#14281F; margin-bottom:4px; line-height:1.4;">North-south (ambulance)</div>
                 {ns_widget}
-                <div style="font-size:0.74rem; font-weight:700; color:#059669; margin-top:4px;">GREEN (20.0s)</div>
+                <div style="font-size:0.75rem; font-weight:600; color:#0E7C47; margin-top:4px; line-height:1.4;">GREEN (20.0s)</div>
             </div>
-            <div style="height:65px; width:1px; background:#CBD5E1;"></div>
+            <div style="height:65px; width:1px; background:#C2CCC5;"></div>
             <div style="text-align:center;">
-                <div style="font-size:0.68rem; font-weight:700; color:#0F172A; margin-bottom:4px; letter-spacing:0.02em;">EAST-WEST (CROSS)</div>
+                <div style="font-size:0.75rem; font-weight:600; color:#14281F; margin-bottom:4px; line-height:1.4;">East-west (cross traffic)</div>
                 {ew_widget}
-                <div style="font-size:0.74rem; font-weight:700; color:#DC2626; margin-top:4px;">RED (HELD)</div>
+                <div style="font-size:0.75rem; font-weight:600; color:#C62828; margin-top:4px; line-height:1.4;">Red (held)</div>
             </div>
         </div>
-        <div style="font-size:0.73rem; color:#64748B; line-height:1.35;">
+        <div style="font-size:0.75rem; color:#5C6E64; line-height:1.4;">
             Cross-street traffic safely halted. Mandatory 3.0s Yellow hold and 2.0s All-Red clearance box enforced.
         </div>
     </div>
@@ -207,33 +235,33 @@ with col_sig_vis:
 
 with col_radar:
     st.html("""
-    <div class="signal-telemetry-card" style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; padding:14px 16px; box-shadow:0 1px 3px rgba(15,23,42,0.04); display:flex; flex-direction:column; justify-content:space-between; box-sizing:border-box;">
-        <div style="font-weight:700; font-size:0.90rem; color:#0F172A; display:flex; justify-content:space-between; align-items:center;">
+    <div class="signal-telemetry-card" style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:6px; padding:16px 16px; display:flex; flex-direction:column; justify-content:space-between; box-sizing:border-box;">
+        <div style="font-weight:600; font-size:0.875rem; color:#14281F; display:flex; justify-content:space-between; align-items:center; line-height:1.5;">
             <span>Approach Radar Telemetry</span>
-            <span class="badge-primary">RADAR LOCKED</span>
+            <span class="badge-primary">Radar locked</span>
         </div>
-        <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:10px 12px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
-                <span style="font-size:0.72rem; color:#64748B; font-weight:700; letter-spacing:0.03em;">AMBULANCE DISTANCE</span>
-                <span style="font-size:0.84rem; font-weight:800; color:#DC2626;">95 meters</span>
+        <div style="background:#F3F5F1; border:1px solid #D5DCD6; border-radius:4px; padding:12px 12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <span style="font-size:0.75rem; color:#5C6E64; font-weight:600; line-height:1.4;">Ambulance distance</span>
+                <span style="font-size:0.875rem; font-weight:600; color:#C62828; line-height:1.5;">95 meters</span>
             </div>
-            <div style="background:#E2E8F0; border-radius:4px; height:8px; overflow:hidden;">
-                <div style="background:#0284C7; width:65%; height:100%;"></div>
+            <div style="background:#D5DCD6; border-radius:4px; height:8px; overflow:hidden;">
+                <div style="background:#0B5B3A; width:65%; height:100%;"></div>
             </div>
-            <div style="display:flex; justify-content:space-between; font-size:0.68rem; color:#64748B; margin-top:4px; font-weight:500;">
+            <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:#5C6E64; margin-top:4px; font-weight:500; line-height:1.4;">
                 <span>0m (Stop)</span>
-                <span style="color:#0284C7; font-weight:700;">100m Trigger</span>
+                <span style="color:#0B5B3A; font-weight:600;">100m Trigger</span>
                 <span>200m</span>
             </div>
         </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-            <div style="background:#F8FAFC; padding:6px 10px; border-radius:6px; border:1px solid #E2E8F0;">
-                <div style="color:#64748B; font-weight:600; font-size:0.66rem; letter-spacing:0.02em;">APPROACH SPEED</div>
-                <div style="font-weight:700; font-size:0.95rem; color:#0F172A; margin-top:1px;">48.2 km/h</div>
+            <div style="background:#F3F5F1; padding:8px 12px; border-radius:4px; border:1px solid #D5DCD6;">
+                <div style="color:#5C6E64; font-weight:600; font-size:0.75rem; line-height:1.4;">Approach speed</div>
+                <div style="font-weight:600; font-size:1rem; color:#14281F; margin-top:4px; line-height:1.5;">48.2 km/h</div>
             </div>
-            <div style="background:#F8FAFC; padding:6px 10px; border-radius:6px; border:1px solid #E2E8F0;">
-                <div style="color:#64748B; font-weight:600; font-size:0.66rem; letter-spacing:0.02em;">STOPLINE ETA</div>
-                <div style="font-weight:700; font-size:0.95rem; color:#059669; margin-top:1px;">7.1 seconds</div>
+            <div style="background:#F3F5F1; padding:8px 12px; border-radius:4px; border:1px solid #D5DCD6;">
+                <div style="color:#5C6E64; font-weight:600; font-size:0.75rem; line-height:1.4;">Stopline ETA</div>
+                <div style="font-weight:600; font-size:1rem; color:#0E7C47; margin-top:4px; line-height:1.5;">7.1 seconds</div>
             </div>
         </div>
     </div>
@@ -241,31 +269,31 @@ with col_radar:
 
 with col_hw:
     st.html("""
-    <div class="signal-telemetry-card" style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; padding:14px 16px; box-shadow:0 1px 3px rgba(15,23,42,0.04); display:flex; flex-direction:column; justify-content:space-between; box-sizing:border-box;">
-        <div style="font-weight:700; font-size:0.90rem; color:#0F172A; display:flex; justify-content:space-between; align-items:center;">
+    <div class="signal-telemetry-card" style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:6px; padding:16px 16px; display:flex; flex-direction:column; justify-content:space-between; box-sizing:border-box;">
+        <div style="font-weight:600; font-size:0.875rem; color:#14281F; display:flex; justify-content:space-between; align-items:center; line-height:1.5;">
             <span>ESP32 Node Hardware (J2)</span>
-            <span class="badge-success">FIRMWARE V2.4</span>
+            <span class="meta-text">Firmware v2.4</span>
         </div>
-        <div style="font-size:0.75rem; color:#475569; display:flex; flex-direction:column; justify-content:space-around; flex:1; padding-top:4px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #F1F5F9; padding:4px 0;">
-                <span style="color:#64748B; font-weight:500;">Microcontroller:</span>
-                <span style="font-weight:700; color:#0F172A; font-family:monospace;">Xtensa 240MHz</span>
+        <div style="font-size:0.75rem; color:#4B5F55; display:flex; flex-direction:column; justify-content:space-around; flex:1; padding-top:4px; line-height:1.4;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #E7ECE8; padding:4px 0;">
+                <span style="color:#5C6E64; font-weight:500;">Microcontroller:</span>
+                <span style="font-weight:600; color:#14281F; font-variant-numeric:tabular-nums;">Xtensa 240MHz</span>
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #F1F5F9; padding:4px 0;">
-                <span style="color:#64748B; font-weight:500;">Free SRAM Heap:</span>
-                <span style="font-weight:700; color:#0F172A; font-family:monospace;">218,440 B</span>
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #E7ECE8; padding:4px 0;">
+                <span style="color:#5C6E64; font-weight:500;">Free SRAM Heap:</span>
+                <span style="font-weight:600; color:#14281F; font-variant-numeric:tabular-nums;">218,440 B</span>
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #F1F5F9; padding:4px 0;">
-                <span style="color:#64748B; font-weight:500;">WiFi Mesh RSSI:</span>
-                <span style="font-weight:700; color:#059669; font-family:monospace;">-52 dBm</span>
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #E7ECE8; padding:4px 0;">
+                <span style="color:#5C6E64; font-weight:500;">WiFi Mesh RSSI:</span>
+                <span style="font-weight:600; color:#0E7C47; font-variant-numeric:tabular-nums;">-52 dBm</span>
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #F1F5F9; padding:4px 0;">
-                <span style="color:#64748B; font-weight:500;">MQTT Broker Ping:</span>
-                <span style="font-weight:700; color:#0284C7; font-family:monospace;">11.4 ms (1883)</span>
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #E7ECE8; padding:4px 0;">
+                <span style="color:#5C6E64; font-weight:500;">MQTT Broker Ping:</span>
+                <span style="font-weight:600; color:#0B5B3A; font-variant-numeric:tabular-nums;">11.4 ms (1883)</span>
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center; padding:4px 0;">
-                <span style="color:#64748B; font-weight:500;">Hardware Relays:</span>
-                <span style="font-weight:700; color:#0F172A; font-family:monospace;">GPIO 25, 26, 27</span>
+                <span style="color:#5C6E64; font-weight:500;">Hardware Relays:</span>
+                <span style="font-weight:600; color:#14281F; font-variant-numeric:tabular-nums;">GPIO 25, 26, 27</span>
             </div>
         </div>
     </div>
@@ -276,41 +304,41 @@ st.write("")
 # MANDATORY SAFE-PHASE TRANSITION PROTOCOL
 st.subheader("Automated Safe-Phase Transition Protocol (Mathematical Safety Proof)")
 st.html("""
-<div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; padding:16px 18px; margin-bottom:20px; box-shadow:0 1px 3px rgba(15,23,42,0.03);">
+<div style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:6px; padding:16px 16px; margin-bottom:24px; ">
     <div class="safe-phase-protocol-grid" style="display:grid; align-items:center; gap:8px;">
-        <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:10px 8px; text-align:center;">
-            <div style="font-size:0.66rem; color:#64748B; font-weight:700;">STAGE 1</div>
-            <div style="font-size:0.86rem; font-weight:800; color:#0F172A; margin:3px 0 4px;">Normal Cycle</div>
-            <span class="badge-neutral" style="font-size:0.70rem; padding:2px 8px;">E-W Green (30s)</span>
-            <div style="font-size:0.68rem; color:#64748B; margin-top:4px;">Fixed cycle</div>
+        <div style="background:#F3F5F1; border:1px solid #D5DCD6; border-radius:4px; padding:12px 8px; text-align:center;">
+            <div style="font-size:0.75rem; color:#5C6E64; font-weight:600; line-height:1.4;">Stage 1</div>
+            <div style="font-size:0.875rem; font-weight:600; color:#14281F; margin:4px 0 4px; line-height:1.5;">Normal Cycle</div>
+            <span class="meta-text" style="font-size:0.75rem; padding:4px 8px; line-height:1.4;">E-W Green (30s)</span>
+            <div style="font-size:0.75rem; color:#5C6E64; margin-top:4px; line-height:1.4;">Fixed cycle</div>
         </div>
-        <div class="protocol-arrow" style="font-size:1.1rem; color:#94A3B8; font-weight:700; text-align:center;">&rarr;</div>
-        <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:10px 8px; text-align:center;">
-            <div style="font-size:0.66rem; color:#64748B; font-weight:700;">STAGE 2 (MANDATORY)</div>
-            <div style="font-size:0.86rem; font-weight:800; color:#0F172A; margin:3px 0 4px;">Yellow Clearance</div>
-            <span class="badge-neutral" style="font-size:0.70rem; padding:2px 8px;">Hold: 3.0s</span>
-            <div style="font-size:0.68rem; color:#64748B; margin-top:4px;">Decelerates traffic</div>
+        <div class="protocol-arrow" style="font-size:1.2rem; color:#5C6E64; font-weight:600; text-align:center; line-height:1.25;">&rarr;</div>
+        <div style="background:#F3F5F1; border:1px solid #D5DCD6; border-radius:4px; padding:12px 8px; text-align:center;">
+            <div style="font-size:0.75rem; color:#5C6E64; font-weight:600; line-height:1.4;">Stage 2 (mandatory)</div>
+            <div style="font-size:0.875rem; font-weight:600; color:#14281F; margin:4px 0 4px; line-height:1.5;">Yellow Clearance</div>
+            <span class="meta-text" style="font-size:0.75rem; padding:4px 8px; line-height:1.4;">Hold: 3.0s</span>
+            <div style="font-size:0.75rem; color:#5C6E64; margin-top:4px; line-height:1.4;">Decelerates traffic</div>
         </div>
-        <div class="protocol-arrow" style="font-size:1.1rem; color:#94A3B8; font-weight:700; text-align:center;">&rarr;</div>
-        <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:10px 8px; text-align:center;">
-            <div style="font-size:0.66rem; color:#64748B; font-weight:700;">STAGE 3 (SAFETY)</div>
-            <div style="font-size:0.86rem; font-weight:800; color:#0F172A; margin:3px 0 4px;">All-Red Buffer</div>
-            <span class="badge-neutral" style="font-size:0.70rem; padding:2px 8px;">Hold: 2.0s</span>
-            <div style="font-size:0.68rem; color:#64748B; margin-top:4px;">Empties junction</div>
+        <div class="protocol-arrow" style="font-size:1.2rem; color:#5C6E64; font-weight:600; text-align:center; line-height:1.25;">&rarr;</div>
+        <div style="background:#F3F5F1; border:1px solid #D5DCD6; border-radius:4px; padding:12px 8px; text-align:center;">
+            <div style="font-size:0.75rem; color:#5C6E64; font-weight:600; line-height:1.4;">Stage 3 (safety)</div>
+            <div style="font-size:0.875rem; font-weight:600; color:#14281F; margin:4px 0 4px; line-height:1.5;">All-Red Buffer</div>
+            <span class="meta-text" style="font-size:0.75rem; padding:4px 8px; line-height:1.4;">Hold: 2.0s</span>
+            <div style="font-size:0.75rem; color:#5C6E64; margin-top:4px; line-height:1.4;">Empties junction</div>
         </div>
-        <div class="protocol-arrow" style="font-size:1.1rem; color:#94A3B8; font-weight:700; text-align:center;">&rarr;</div>
-        <div style="background:#F8FAFC; border:1px solid #BAE6FD; border-radius:8px; padding:10px 8px; text-align:center;">
-            <div style="font-size:0.66rem; color:#0284C7; font-weight:700;">STAGE 4 (PRIORITY)</div>
-            <div style="font-size:0.86rem; font-weight:800; color:#0F172A; margin:3px 0 4px;">Green Priority</div>
-            <span class="badge-primary" style="font-size:0.70rem; padding:2px 8px;">N-S Green (20s)</span>
-            <div style="font-size:0.68rem; color:#0284C7; margin-top:4px;">Ambulance corridor</div>
+        <div class="protocol-arrow" style="font-size:1.2rem; color:#5C6E64; font-weight:600; text-align:center; line-height:1.25;">&rarr;</div>
+        <div style="background:#F3F5F1; border:1px solid #BFDCCB; border-radius:4px; padding:12px 8px; text-align:center;">
+            <div style="font-size:0.75rem; color:#0B5B3A; font-weight:600; line-height:1.4;">Stage 4 (priority)</div>
+            <div style="font-size:0.875rem; font-weight:600; color:#14281F; margin:4px 0 4px; line-height:1.5;">Green Priority</div>
+            <span class="badge-primary" style="font-size:0.75rem; padding:4px 8px; line-height:1.4;">N-S Green (20s)</span>
+            <div style="font-size:0.75rem; color:#0B5B3A; margin-top:4px; line-height:1.4;">Ambulance corridor</div>
         </div>
-        <div class="protocol-arrow" style="font-size:1.1rem; color:#94A3B8; font-weight:700; text-align:center;">&rarr;</div>
-        <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:10px 8px; text-align:center;">
-            <div style="font-size:0.66rem; color:#64748B; font-weight:700;">STAGE 5</div>
-            <div style="font-size:0.86rem; font-weight:800; color:#0F172A; margin:3px 0 4px;">Cycle Restore</div>
-            <span class="badge-neutral" style="font-size:0.70rem; padding:2px 8px;">Cycle Resumed</span>
-            <div style="font-size:0.68rem; color:#64748B; margin-top:4px;">Safe reintegration</div>
+        <div class="protocol-arrow" style="font-size:1.2rem; color:#5C6E64; font-weight:600; text-align:center; line-height:1.25;">&rarr;</div>
+        <div style="background:#F3F5F1; border:1px solid #D5DCD6; border-radius:4px; padding:12px 8px; text-align:center;">
+            <div style="font-size:0.75rem; color:#5C6E64; font-weight:600; line-height:1.4;">Stage 5</div>
+            <div style="font-size:0.875rem; font-weight:600; color:#14281F; margin:4px 0 4px; line-height:1.5;">Cycle Restore</div>
+            <span class="meta-text" style="font-size:0.75rem; padding:4px 8px; line-height:1.4;">Cycle Resumed</span>
+            <div style="font-size:0.75rem; color:#5C6E64; margin-top:4px; line-height:1.4;">Safe reintegration</div>
         </div>
     </div>
 </div>
@@ -327,37 +355,37 @@ j_cols = st.columns(1)
 for idx, junc in enumerate(junctions_data):
     col = j_cols[0]
     with col:
-        border_top = "#10B981" if "PRIORITY" in junc["state"] else "#CBD5E1"
-        badge_html = '<span class="badge-success">PRIORITY GREEN</span>' if "PRIORITY" in junc["state"] else '<span class="badge-neutral">NORMAL FIXED</span>'
+        border_top = "#1A9A5B" if "PRIORITY" in junc["state"] else "#C2CCC5"
+        badge_html = '<span class="badge-success">Priority green</span>' if "PRIORITY" in junc["state"] else '<span class="meta-text">Normal fixed</span>'
         
         st.html(f"""
-        <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-top:4px solid {border_top}; border-radius:12px; padding:16px; margin-bottom:16px; box-shadow:0 2px 6px rgba(15,23,42,0.03);">
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:10px;">
+        <div style="background:#FFFFFF; border:1px solid #D5DCD6; border-top:4px solid {border_top}; border-radius:6px; padding:16px; margin-bottom:16px; ">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
                 <div>
-                    <span style="font-weight:800; font-size:1.1rem; color:#0F172A;">{junc["id"]}</span>
-                    <span style="font-size:0.9rem; font-weight:600; color:#475569; margin-left:6px;">{junc["name"]}</span>
+                    <span style="font-weight:600; font-size:1.2rem; color:#14281F; line-height:1.25;">{junc["id"]}</span>
+                    <span style="font-size:0.875rem; font-weight:600; color:#4B5F55; margin-left:8px; line-height:1.5;">{junc["name"]}</span>
                 </div>
                 {badge_html}
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:10px; margin-bottom:10px; font-size:0.8rem;">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#F3F5F1; border:1px solid #D5DCD6; border-radius:4px; padding:12px; margin-bottom:12px; font-size:0.875rem; line-height:1.5;">
                 <div>
-                    <span style="color:#64748B;">Active Direction:</span><br/>
-                    <strong style="color:#0F172A;">{junc["active_dir"]}</strong>
+                    <span style="color:#5C6E64;">Active Direction:</span><br/>
+                    <strong style="color:#14281F;">{junc["active_dir"]}</strong>
                 </div>
                 <div>
-                    <span style="color:#64748B;">Phase Remaining:</span><br/>
-                    <strong style="color:#0F172A;">{junc["countdown"]}</strong>
+                    <span style="color:#5C6E64;">Phase Remaining:</span><br/>
+                    <strong style="color:#14281F;">{junc["countdown"]}</strong>
                 </div>
                 <div>
-                    <span style="color:#64748B;">Queue (N-S):</span><br/>
+                    <span style="color:#5C6E64;">Queue (N-S):</span><br/>
                     <strong>{junc["queue_ns"]} vehicles</strong>
                 </div>
                 <div>
-                    <span style="color:#64748B;">Queue (E-W):</span><br/>
+                    <span style="color:#5C6E64;">Queue (E-W):</span><br/>
                     <strong>{junc["queue_ew"]} vehicles</strong>
                 </div>
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; color:#64748B;">
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; color:#5C6E64; line-height:1.4;">
                 <span>Controller: <code>{junc["controller"]}</code></span>
                 <span>IP: <code>{junc["ip"]}</code></span>
             </div>
@@ -376,16 +404,20 @@ with st.container(border=True):
     
     col_ip, col_status = st.columns([8, 4])
     with col_ip:
+        st.session_state.setdefault("esp_ip_hardware_input", draft_value("esp_ip_hw", "192.168.4.1"))
         esp32_ip = st.text_input(
-            "ESP32 Hardware IP Address (shown on LCD screen or Arduino Serial Monitor):",
-            value="192.168.4.1",
+            "ESP32 IP address",
             key="esp_ip_hardware_input",
-            help="Enter the IP address displayed on your ESP32's LCD display or Serial Monitor"
+            placeholder="192.168.4.1",
+            help="Shown on the ESP32 display or in the Arduino Serial Monitor.",
+            on_change=_esp_ip_changed,
+            args=("esp_ip_hw", "esp_ip_hardware_input"),
         )
+        field_error(check_host(esp32_ip) if is_touched("esp_ip_hw") else None)
     with col_status:
         st.write("")
         st.write("")
-        st.markdown(f'<div style="background:#0F172A; border:1px solid #1E293B; border-radius:6px; padding:8px 12px; font-size:0.78rem; color:#38BDF8; font-weight:700; text-align:center;">TARGET: http://{esp32_ip}</div>', unsafe_allow_html=True)
+        st.caption(f"Target: http://{esp32_ip}")
     
     st.markdown("**Click buttons below to trigger Physical LED Light changes:**")
     btn_c1, btn_c2, btn_c3, btn_c4, btn_c5 = st.columns(5)
@@ -397,36 +429,36 @@ with st.container(border=True):
             r = requests.get(url, timeout=1.5)
             return True, f"Hardware Updated: {color_code}"
         except Exception as e:
-            return False, f"Could not reach ESP32 at {target_ip} ({e})"
+            return False, f"We couldn't reach the ESP32 at {target_ip}. Check the Wi-Fi connection, then try again."
 
     with btn_c1:
-        if st.button("Turn ON Red", use_container_width=True):
+        if st.button("Turn on red", use_container_width=True):
             ok, msg = send_esp_cmd(esp32_ip, "RED")
-            if ok: st.success("Physical RED LED Active (Stop)")
+            if ok: st.success("Red LED is on (stop).")
             else: st.warning(msg)
             
     with btn_c2:
-        if st.button("Turn ON Yellow", use_container_width=True):
+        if st.button("Turn on yellow", use_container_width=True):
             ok, msg = send_esp_cmd(esp32_ip, "YELLOW")
-            if ok: st.success("Physical YELLOW LED Active (Clearance)")
+            if ok: st.success("Yellow LED is on (clearance).")
             else: st.warning(msg)
 
     with btn_c3:
-        if st.button("Turn ON Green", use_container_width=True):
+        if st.button("Turn on green", use_container_width=True):
             ok, msg = send_esp_cmd(esp32_ip, "GREEN")
-            if ok: st.success("Physical GREEN LED Active (Priority)")
+            if ok: st.success("Green LED is on (priority).")
             else: st.warning(msg)
 
     with btn_c4:
-        if st.button("Ambulance Siren", use_container_width=True):
+        if st.button("Sound siren", use_container_width=True):
             ok, msg = send_esp_cmd(esp32_ip, "SIREN")
-            if ok: st.info("Ambulance Red-Blue Flashing Siren Active!")
+            if ok: st.info("Siren is flashing.")
             else: st.warning(msg)
 
     with btn_c5:
-        if st.button("Turn OFF LED", use_container_width=True):
+        if st.button("Turn off LED", use_container_width=True):
             ok, msg = send_esp_cmd(esp32_ip, "OFF")
-            if ok: st.info("Hardware Light Turned OFF")
+            if ok: st.info("LED is off.")
             else: st.warning(msg)
 
 st.write("")
@@ -440,21 +472,34 @@ with c_ctrl1:
         t_dir = st.selectbox("Ambulance Travel Vector", ["NORTH_SOUTH", "EAST_WEST"], index=0, key="p_dir")
         t_amb = st.selectbox("Emergency Vehicle Identifier", ["AMB-01 (ALS)", "AMB-02 (BLS)", "AMB-03 (NICU)"], index=0, key="p_amb")
         
-        if st.button("Transmit Preemption Command to ESP32", key="p_btn_send", type="primary", use_container_width=True):
+        if st.button("Transmit preemption command to ESP32", key="p_btn_send", type="primary", use_container_width=True):
             resp = request_signal_priority(t_junc, t_dir, t_amb.split()[0], "TRIP-DEMO-01")
             if "error" in resp:
-                st.error(f"Error: {resp['error']}")
+                technical_error(
+                    f"We couldn't send the preemption command to junction {t_junc}. Check that the backend is running, then try again.",
+                    str(resp["error"]),
+                )
             else:
-                st.success(f"Priority Clearance Granted for {t_junc}. Safety invariant sequence initiated: Yellow (3s) -> All-Red (2s) -> Green (20s).")
+                st.success(f"Preemption started at junction {t_junc}: yellow 3 s, all red 2 s, then green 20 s.")
 
 with c_ctrl2:
     with st.container(border=True):
         st.markdown("**Fail-Safe Manual Override (Abort Priority)**")
         st.caption("In the event of an edge anomaly or false alarm, manually abort preemption and restore standard fixed cycle immediately.")
         ov_junc = st.selectbox("Target Junction for Reset", ["J1", "J2", "J3", "J4", "J5", "J6"], index=1, key="ov_junc_sel")
-        if st.button("Trigger Immediate Hardware Reset", key="ov_btn_exec", use_container_width=True):
-            resp = signal_override(ov_junc)
-            st.warning(f"Manual override executed for {ov_junc}. ESP32 restored to standard fixed cycle.")
+        def _reset_junction(junction=ov_junc):
+            signal_override(junction)
+            st.toast(f"Junction {junction} reset to the standard cycle.")
+
+        confirm_destructive(
+            "Reset junction",
+            key="ov_reset",
+            title=f"Reset junction {ov_junc}?",
+            body=f"This aborts the active ambulance priority at {ov_junc} and returns the ESP32 to its standard fixed cycle. Cross traffic may be released while the ambulance is still approaching.",
+            confirm_label=f"Reset junction {ov_junc}",
+            keep_label="Keep priority",
+            on_confirm=_reset_junction,
+        )
 
 st.write("")
 

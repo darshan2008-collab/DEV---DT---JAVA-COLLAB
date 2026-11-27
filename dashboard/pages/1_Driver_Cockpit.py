@@ -15,9 +15,10 @@ from components.api_client import (
     get_trips, get_trip, get_traffic_current, get_trip_recommendations,
     accept_recommendation, reject_recommendation
 )
-from components.map_utils import create_network_map, JUNCTION_COORDS
+from components.map_utils import create_network_map, JUNCTION_COORDS, MKCE_LOCATION
 
-st.set_page_config(page_title="Driver Cockpit HUD", layout="wide")
+st.set_page_config(page_title="Driver Cockpit HUD", layout="wide",
+    initial_sidebar_state="auto")
 st.markdown(GLOBAL_LIGHT_THEME_CSS, unsafe_allow_html=True)
 
 
@@ -25,11 +26,15 @@ st.markdown(GLOBAL_LIGHT_THEME_CSS, unsafe_allow_html=True)
 st.markdown(
     render_header(
         "Ambulance Driver In-Cab Cockpit",
-        "Real-Time Dynamic Route Guidance, Congestion Alerts & Navigation Control",
+        "Real-time route guidance, congestion alerts and navigation control for the driver.",
         SVG_AMBULANCE
     ),
     unsafe_allow_html=True
 )
+
+from components.icons import render_skeleton
+_skeleton = st.empty()
+_skeleton.markdown(render_skeleton(4, height=180), unsafe_allow_html=True)
 
 # Select Active Mission with intelligent demo fallback
 trips = get_trips()
@@ -47,7 +52,7 @@ if not active_trips:
         "status": "ACTIVE"
     }
 else:
-    trip_options = {f"{t['id']} | Unit {t['ambulance_id']} to {t['destination']} | {t['selected_route']}": t['id'] for t in active_trips}
+    trip_options = {f"{t['id']} | Unit {t.get('ambulance_id', t.get('ambulanceId'))} to {t['destination']} | {t.get('selected_route', t.get('selectedRoute'))}": t['id'] for t in active_trips}
     selected_label = st.selectbox("Select Active Emergency Mission:", list(trip_options.keys()))
     trip_id = trip_options[selected_label]
     trip = get_trip(trip_id) or active_trips[0]
@@ -62,6 +67,8 @@ for t in traffic:
 
 is_stale = max_data_age > 120
 
+_skeleton.empty()
+
 # Top Glanceable Telemetry Row
 col_g1, col_g2, col_g3, col_g4 = st.columns([3.5, 3, 2.5, 3])
 
@@ -70,48 +77,49 @@ with col_g1:
     fig_speed = go.Figure(go.Indicator(
         mode="gauge+number",
         value=48.2,
-        title={'text': "Current Speed (km/h)", 'font': {'size': 14, 'color': '#0F172A'}},
+        title={'text': "Current speed (km/h)", 'font': {'size': 14, 'color': '#14281F', 'family': 'Barlow, sans-serif'}},
+        number={'font': {'size': 40, 'color': '#14281F', 'family': 'Barlow, sans-serif'}},
         gauge={
-            'axis': {'range': [0, 80], 'tickwidth': 1, 'tickcolor': "#CBD5E1"},
-            'bar': {'color': "#0284C7"},
+            'axis': {'range': [0, 80], 'tickwidth': 1, 'tickcolor': "#C2CCC5"},
+            'bar': {'color': "#0B5B3A"},
             'steps': [
-                {'range': [0, 25], 'color': "#FEF2F2"},
-                {'range': [25, 50], 'color': "#EFF6FF"},
-                {'range': [50, 80], 'color': "#ECFDF5"}
+                {'range': [0, 25], 'color': "#FBEAE7"},
+                {'range': [25, 50], 'color': "#E3F0E8"},
+                {'range': [50, 80], 'color': "#E6F3EA"}
             ],
-            'threshold': {'line': {'color': "#EF4444", 'width': 3}, 'thickness': 0.75, 'value': 70}
+            'threshold': {'line': {'color': "#D93A2B", 'width': 3}, 'thickness': 0.75, 'value': 70}
         }
     ))
-    fig_speed.update_layout(height=180, margin=dict(l=15, r=15, t=30, b=10), paper_bgcolor="#FFFFFF")
+    fig_speed.update_layout(height=180, margin=dict(l=15, r=15, t=48, b=10), paper_bgcolor="#FFFFFF")
     st.plotly_chart(fig_speed, use_container_width=True)
 
 with col_g2:
-    eta_val = trip.get("current_eta_minutes", 4.2)
+    eta_val = trip.get("current_eta_minutes", trip.get("currentEtaMinutes", 4.2))
     st.markdown(f"""
-    <div style="background:#FFFFFF; border:2px solid #0284C7; border-radius:12px; padding:18px; text-align:center; box-shadow:0 2px 6px rgba(15,23,42,0.05); height:180px; display:flex; flex-direction:column; justify-content:center;">
-        <div style="font-size:2.8rem; font-weight:800; color:#0284C7; line-height:1;">{eta_val:.1f} MIN</div>
-        <div style="font-size:0.8rem; text-transform:uppercase; letter-spacing:0.08em; color:#64748B; font-weight:700; margin-top:8px;">Estimated Time of Arrival</div>
-        <div style="font-size:0.82rem; color:#059669; font-weight:600; margin-top:4px;">3.8 mins saved vs base route</div>
+    <div style="background:#FFFFFF; border:2px solid #0B5B3A; border-radius:6px; padding:16px; height:180px; display:flex; flex-direction:column; justify-content:center;">
+        <div style="font-size:2.488rem; font-weight:600; color:#0B5B3A; line-height:1.2;">{eta_val:.1f} MIN</div>
+        <div style="font-size:0.875rem; color:#5C6E64; font-weight:600; margin-top:8px; line-height:1.5;">Estimated Time of Arrival</div>
+        <div style="font-size:0.875rem; color:#0E7C47; font-weight:600; margin-top:4px; line-height:1.5;">3.8 mins saved vs base route</div>
     </div>
     """, unsafe_allow_html=True)
 
 with col_g3:
-    dist_val = trip.get("distance_remaining_km", 1.85)
+    dist_val = trip.get("distance_remaining_km", trip.get("remainingDistanceKm", 1.85))
     st.markdown(f"""
-    <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:12px; padding:18px; text-align:center; box-shadow:0 2px 6px rgba(15,23,42,0.04); height:180px; display:flex; flex-direction:column; justify-content:center;">
-        <div style="font-size:2.2rem; font-weight:800; color:#0F172A; line-height:1;">{dist_val:.2f} KM</div>
-        <div style="font-size:0.8rem; text-transform:uppercase; letter-spacing:0.08em; color:#64748B; font-weight:700; margin-top:8px;">Remaining Distance</div>
-        <div style="font-size:0.82rem; color:#475569; font-weight:500; margin-top:4px;">Corridor: Clear</div>
+    <div style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:6px; padding:16px; height:180px; display:flex; flex-direction:column; justify-content:center;">
+        <div style="font-size:2.074rem; font-weight:600; color:#14281F; line-height:1.2;">{dist_val:.2f} KM</div>
+        <div style="font-size:0.875rem; color:#5C6E64; font-weight:600; margin-top:8px; line-height:1.5;">Remaining Distance</div>
+        <div style="font-size:0.875rem; color:#4B5F55; font-weight:500; margin-top:4px; line-height:1.5;">Corridor: Clear</div>
     </div>
     """, unsafe_allow_html=True)
 
 with col_g4:
     st.markdown(f"""
-    <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:12px; padding:18px; box-shadow:0 2px 6px rgba(15,23,42,0.04); height:180px; display:flex; flex-direction:column; justify-content:center;">
-        <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.08em; color:#64748B; font-weight:700;">Signal Clearance State</div>
-        <div style="font-size:1.35rem; font-weight:800; color:#059669; margin:6px 0;">GREEN CORRIDOR</div>
-        <div style="font-size:0.82rem; color:#475569;">Approaching: <strong>Junction J2</strong> (95m)</div>
-        <div style="font-size:0.82rem; color:#0284C7; font-weight:600; margin-top:2px;">Safe Clearance Invariant: Active</div>
+    <div style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:6px; padding:16px; height:180px; display:flex; flex-direction:column; justify-content:center;">
+        <div style="font-size:0.75rem; color:#5C6E64; font-weight:600; line-height:1.4;">Signal Clearance State</div>
+        <div style="font-size:1.44rem; font-weight:600; color:#0E7C47; margin:8px 0; line-height:1.25;">Green corridor</div>
+        <div style="font-size:0.875rem; color:#4B5F55; line-height:1.5;">Approaching: <strong>Junction J2</strong> (95m)</div>
+        <div style="font-size:0.875rem; color:#0B5B3A; font-weight:600; margin-top:4px; line-height:1.5;">Safe Clearance Invariant: Active</div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -119,15 +127,15 @@ st.write("")
 
 # Dynamic Route Alert with Hysteresis
 st.markdown("""
-<div style="background:#FFFFFF; border:1px solid #CBD5E1; border-left:6px solid #0284C7; border-radius:12px; padding:18px; margin-bottom:18px; box-shadow:0 2px 8px rgba(15,23,42,0.05);">
+<div style="background:#FFFFFF; border:1px solid #C2CCC5; border-radius:6px; padding:16px; margin-bottom:16px; ">
     <div style="display:flex; justify-content:space-between; align-items:center;">
         <div>
-            <span class="badge-primary">DYNAMIC RE-ROUTE RECOMMENDATION</span>
-            <span style="font-weight:800; font-size:1.15rem; color:#0F172A; margin-left:8px;">Bypass Congestion on Central Boulevard</span>
+            <span class="badge-primary">Dynamic re-route recommendation</span>
+            <span style="font-weight:600; font-size:1.2rem; color:#14281F; margin-left:8px; line-height:1.25;">Bypass Congestion on Central Boulevard</span>
         </div>
-        <div style="font-weight:700; color:#059669; font-size:1.05rem;">Time Savings: 4.8 min (&ge; 1.0 min Hysteresis Threshold)</div>
+        <div style="font-weight:600; color:#0E7C47; font-size:1rem; line-height:1.5;">Time Savings: 4.8 min (&ge; 1.0 min Hysteresis Threshold)</div>
     </div>
-    <div style="margin:12px 0; font-size:0.92rem; color:#475569; line-height:1.6;">
+    <div style="margin:12px 0; font-size:0.875rem; color:#4B5F55; line-height:1.6;">
         Current Path: <code>S &rarr; J1 &rarr; J2 &rarr; J3 &rarr; J5 &rarr; H</code> (14.0 min &mdash; B2 Congestion: 12 km/h)<br/>
         Optimal Alternate: <strong>S &rarr; J1 &rarr; J2 &rarr; J4 &rarr; J6 &rarr; H</strong> (9.2 min &mdash; J4 Arterial: 52 km/h)
     </div>
@@ -136,11 +144,11 @@ st.markdown("""
 
 btn_c1, btn_c2 = st.columns(2)
 with btn_c1:
-    if st.button("Accept Recommended Route (Update Navigation HUD)", key="btn_acc_hud_p1", type="primary", use_container_width=True):
-        st.success("HUD Navigation updated to optimal bypass: S -> J1 -> J2 -> J4 -> J6 -> H.")
+    if st.button("Accept recommended route (update navigation HUD)", key="btn_acc_hud_p1", type="primary", use_container_width=True):
+        st.success("Navigation HUD now follows the bypass corridor: S → J1 → J2 → J4 → J6 → H.")
 with btn_c2:
-    if st.button("Reject & Retain Current Corridor", key="btn_rej_hud_p1", use_container_width=True):
-        st.info("Retaining existing route as per driver discretion.")
+    if st.button("Reject and keep current corridor", key="btn_rej_hud_p1", use_container_width=True):
+        st.info("Keeping the current corridor.")
 
 st.write("")
 
@@ -151,7 +159,7 @@ with col_map:
     st.subheader("Live Navigation Map")
     folium_map = create_network_map(
         active_route=["S", "J1", "J2", "J4", "J6", "H"],
-        ambulance_location=[10.9620, 78.0820],
+        ambulance_location=MKCE_LOCATION,
         congested_segments=["B2"]
     )
     st_folium(folium_map, width=None, height=360, returned_objects=[])
@@ -166,13 +174,13 @@ with col_turns:
     ]
     for m in maneuvers:
         st.markdown(f"""
-        <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:10px; padding:12px 14px; margin-bottom:10px; display:flex; align-items:center; gap:14px; box-shadow:0 1px 3px rgba(15,23,42,0.03);">
-            <div style="background:#EFF6FF; color:#0284C7; font-weight:800; font-size:0.8rem; padding:6px 10px; border-radius:6px; min-width:65px; text-align:center;">
+        <div style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:6px; padding:12px 16px; margin-bottom:12px; display:flex; align-items:center; gap:16px; ">
+            <div style="background:#E3F0E8; color:#0B5B3A; font-weight:600; font-size:0.875rem; padding:8px 12px; border-radius:4px; min-width:65px; text-align:center; line-height:1.5;">
                 {m["distance"]}
             </div>
             <div>
-                <div style="font-weight:700; font-size:0.92rem; color:#0F172A;">{m["instruction"]}</div>
-                <div style="font-size:0.8rem; color:#64748B;">{m["sub"]}</div>
+                <div style="font-weight:600; font-size:0.875rem; color:#14281F; line-height:1.5;">{m["instruction"]}</div>
+                <div style="font-size:0.875rem; color:#5C6E64; line-height:1.5;">{m["sub"]}</div>
             </div>
         </div>
         """, unsafe_allow_html=True)

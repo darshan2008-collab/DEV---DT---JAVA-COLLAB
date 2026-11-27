@@ -17,7 +17,8 @@ from components.icons import (
 st.set_page_config(
     page_title="Dataset & Telemetry Profiler",
     page_icon="D",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="auto"
 )
 
 st.markdown(GLOBAL_LIGHT_THEME_CSS, unsafe_allow_html=True)
@@ -25,7 +26,7 @@ st.markdown(GLOBAL_LIGHT_THEME_CSS, unsafe_allow_html=True)
 st.markdown(
     render_header(
         "Traffic Dataset & Edge Ingestion Profiler",
-        "Data Engineering Pipeline | Synthetic multi-junction telemetry, schema validation, distributions, and cleaning",
+        "Synthetic multi-junction telemetry: schema validation, distributions and cleaning.",
         SVG_DATABASE
     ),
     unsafe_allow_html=True
@@ -74,15 +75,15 @@ st.write("")
 # Dataset Preview & Filter
 col_f1, col_f2, col_f3 = st.columns([3, 2, 2])
 with col_f1:
-    selected_seg = st.selectbox("Filter Segment View", options=["ALL"] + sorted(list(df_raw["segment_id"].unique())), index=0)
+    selected_seg = st.selectbox("Segment", options=["ALL"] + sorted(list(df_raw["segment_id"].unique())), index=0, format_func=lambda s: "All segments" if s == "ALL" else s)
 with col_f2:
-    row_count = st.slider("Rows to Preview", min_value=10, max_value=200, value=25, step=5)
+    row_count = st.slider("Rows to preview", min_value=10, max_value=200, value=25, step=5)
 with col_f3:
     st.write("")
     st.write("")
     csv_bytes = df_raw.to_csv(index=False).encode('utf-8')
     st.download_button(
-        label="Download Full Dataset (.CSV)",
+        label="Download full dataset (CSV)",
         data=csv_bytes,
         file_name="karur_synthetic_traffic_observations.csv",
         mime="text/csv"
@@ -105,19 +106,19 @@ with col_dist1:
         df_raw,
         x="speed_kmph",
         nbins=25,
-        title="Speed Distribution (km/h)",
-        color_discrete_sequence=["#0284C7"],
+        color_discrete_sequence=["#0B5B3A"],
         marginal="box"
     )
     fig_hist.update_layout(
         plot_bgcolor="#FFFFFF",
         paper_bgcolor="#FFFFFF",
-        font=dict(family="Inter, sans-serif", color="#0F172A"),
+        font=dict(family="Barlow, sans-serif", color="#14281F"),
         height=320,
-        margin=dict(l=20, r=20, t=35, b=20),
+        margin=dict(l=16, r=16, t=16, b=16),
         xaxis_title="Smoothed Speed (km/h)",
         yaxis_title="Record Count"
     )
+    st.markdown("#### Speed distribution (km/h)")
     st.plotly_chart(fig_hist, use_container_width=True)
 
 with col_dist2:
@@ -126,16 +127,16 @@ with col_dist2:
         x="density_veh_per_km",
         y="speed_kmph",
         color="segment_id",
-        title="Greenshields Fundamental Diagram (Speed vs Density)",
         labels={"density_veh_per_km": "Density (veh/km)", "speed_kmph": "Speed (km/h)"}
     )
     fig_dens.update_layout(
         plot_bgcolor="#FFFFFF",
         paper_bgcolor="#FFFFFF",
-        font=dict(family="Inter, sans-serif", color="#0F172A"),
+        font=dict(family="Barlow, sans-serif", color="#14281F"),
         height=320,
-        margin=dict(l=20, r=20, t=35, b=20)
+        margin=dict(l=16, r=16, t=16, b=16)
     )
+    st.markdown("#### Greenshields fundamental diagram (speed vs density)")
     st.plotly_chart(fig_dens, use_container_width=True)
 
 st.write("")

@@ -16,11 +16,13 @@ from components.icons import (
     SVG_CHECK
 )
 from components.api_client import get_traffic_current, get_roads
+from components.icons import render_empty_state
 
 st.set_page_config(
     page_title="Real-Time Traffic Analytics",
     page_icon="T",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="auto"
 )
 
 st.markdown(GLOBAL_LIGHT_THEME_CSS, unsafe_allow_html=True)
@@ -28,11 +30,15 @@ st.markdown(GLOBAL_LIGHT_THEME_CSS, unsafe_allow_html=True)
 st.markdown(
     render_header(
         "Real-Time Traffic & Road Segment Analytics",
-        "Edge Vision Ingestion | Trailing 5-sample median speeds, vehicle density, queue estimations, and congestion levels",
+        "Trailing 5-sample median speeds, vehicle density, queue estimates and congestion levels from edge vision.",
         SVG_SPEEDOMETER
     ),
     unsafe_allow_html=True
 )
+
+from components.icons import render_skeleton
+_skeleton = st.empty()
+_skeleton.markdown(render_skeleton(4, height=120), unsafe_allow_html=True)
 
 # Fetch traffic from backend or fallback to demo state
 traffic_data = get_traffic_current()
@@ -50,6 +56,8 @@ if not traffic_data:
         {"segment_id": "D2", "source_junction": "J1", "target_junction": "J4", "distance_km": 1.9, "typical_speed_kmph": 50.0, "speed_kmph": 44.0, "travel_time_minutes": 2.59, "congestion_level": "CLEAR", "vehicle_count": 15, "density_veh_per_km": 7.8, "queue_m": 15, "data_source": "CAMERA_YOLO", "data_age_seconds": 4},
         {"segment_id": "D3", "source_junction": "J6", "target_junction": "H", "distance_km": 0.5, "typical_speed_kmph": 35.0, "speed_kmph": 32.0, "travel_time_minutes": 0.94, "congestion_level": "CLEAR", "vehicle_count": 5, "density_veh_per_km": 10.0, "queue_m": 0, "data_source": "CAMERA_YOLO", "data_age_seconds": 1}
     ]
+
+_skeleton.empty()
 
 df_traffic = pd.DataFrame(traffic_data)
 
@@ -72,15 +80,24 @@ with m4:
 st.write("")
 
 # Segment Filter & Search
+_LEVELS = {"ALL": "All levels", "CONGESTED": "Congested", "MODERATE": "Moderate", "CLEAR": "Clear"}
+_SOURCES = {"ALL": "All sources", "CAMERA_YOLO": "Camera (YOLO)", "SIMULATION": "Simulation"}
+
+
+def _clear_filters():
+    st.session_state["tm_level"] = "ALL"
+    st.session_state["tm_source"] = "ALL"
+
+
 f_col1, f_col2, f_col3 = st.columns([2, 2, 2])
 with f_col1:
-    filter_level = st.selectbox("Filter Congestion Level", options=["ALL", "CONGESTED", "MODERATE", "CLEAR"], index=0)
+    filter_level = st.selectbox("Congestion level", options=list(_LEVELS), format_func=_LEVELS.get, key="tm_level")
 with f_col2:
-    filter_source = st.selectbox("Data Source", options=["ALL", "CAMERA_YOLO", "SIMULATION"], index=0)
+    filter_source = st.selectbox("Data source", options=list(_SOURCES), format_func=_SOURCES.get, key="tm_source")
 with f_col3:
     st.write("")
     st.write("")
-    if st.button("Refresh Segment Data"):
+    if st.button("Refresh segment data"):
         st.rerun()
 
 # Filter Dataframe
@@ -110,11 +127,21 @@ rename_map = {
     "congestion_level": "Status",
     "data_age_seconds": "Age (s)"
 }
-st.dataframe(
-    df_filtered[display_cols].rename(columns=rename_map),
-    use_container_width=True,
-    hide_index=True
-)
+if df_filtered.empty:
+    st.markdown(
+        render_empty_state(
+            "No segments match your filters",
+            "Try a different congestion level or data source, or clear the filters to see every road segment.",
+        ),
+        unsafe_allow_html=True,
+    )
+    st.button("Clear all filters", on_click=_clear_filters)
+else:
+    st.dataframe(
+        df_filtered[display_cols].rename(columns=rename_map),
+        use_container_width=True,
+        hide_index=True
+    )
 
 st.write("")
 
@@ -128,18 +155,18 @@ with col_ch1:
         x=df_traffic["segment_id"],
         y=df_traffic["typical_speed_kmph"],
         name="Typical Speed",
-        marker_color="#CBD5E1"
+        marker_color="#C2CCC5"
     ))
     fig_speed.add_trace(go.Bar(
         x=df_traffic["segment_id"],
         y=df_traffic["speed_kmph"],
         name="Current Smoothed Speed",
-        marker_color="#0284C7"
+        marker_color="#0B5B3A"
     ))
     fig_speed.update_layout(
         plot_bgcolor="#FFFFFF",
         paper_bgcolor="#FFFFFF",
-        font=dict(family="Inter, sans-serif", color="#0F172A"),
+        font=dict(family="Barlow, sans-serif", color="#14281F"),
         barmode="group",
         height=320,
         margin=dict(l=20, r=20, t=30, b=20),
@@ -159,9 +186,9 @@ with col_ch2:
         color="congestion_level",
         hover_name="segment_id",
         color_discrete_map={
-            "CLEAR": "#10B981",
-            "MODERATE": "#F59E0B",
-            "CONGESTED": "#EF4444"
+            "CLEAR": "#1A9A5B",
+            "MODERATE": "#F2A900",
+            "CONGESTED": "#D93A2B"
         },
         labels={
             "density_veh_per_km": "Density (Vehicles / km)",
@@ -172,7 +199,7 @@ with col_ch2:
     fig_scatter.update_layout(
         plot_bgcolor="#FFFFFF",
         paper_bgcolor="#FFFFFF",
-        font=dict(family="Inter, sans-serif", color="#0F172A"),
+        font=dict(family="Barlow, sans-serif", color="#14281F"),
         height=320,
         margin=dict(l=20, r=20, t=30, b=20)
     )
@@ -185,9 +212,9 @@ st.subheader("Edge Ingestion & Signal Processing Pipeline Invariants")
 p1, p2, p3 = st.columns(3)
 with p1:
     st.markdown("""
-    <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:16px;">
-        <div style="font-weight:700; color:#0F172A; margin-bottom:6px;">1. Median Speed Filter</div>
-        <p style="font-size:0.85rem; color:#64748B; margin:0;">
+    <div style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:4px; padding:16px;">
+        <div style="font-weight:600; color:#14281F; margin-bottom:8px;">1. Median Speed Filter</div>
+        <p style="font-size:0.875rem; color:#5C6E64; margin:0; line-height:1.5;">
             A sliding trailing window of 5 observations is maintained for each segment. Computes the median speed to reject momentary sensor jitter, phantom braking, and occlusion spikes.
         </p>
     </div>
@@ -195,9 +222,9 @@ with p1:
 
 with p2:
     st.markdown("""
-    <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:16px;">
-        <div style="font-weight:700; color:#0F172A; margin-bottom:6px;">2. Outlier Masking & Rejection</div>
-        <p style="font-size:0.85rem; color:#64748B; margin:0;">
+    <div style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:4px; padding:16px;">
+        <div style="font-weight:600; color:#14281F; margin-bottom:8px;">2. Outlier Masking & Rejection</div>
+        <p style="font-size:0.875rem; color:#5C6E64; margin:0; line-height:1.5;">
             Physical limits are strictly enforced: speeds &gt; 120 km/h or &lt; 0 km/h are flagged as outliers and clamped. Negative queue lengths or impossible vehicle counts are purged.
         </p>
     </div>
@@ -205,9 +232,9 @@ with p2:
 
 with p3:
     st.markdown("""
-    <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:16px;">
-        <div style="font-weight:700; color:#0F172A; margin-bottom:6px;">3. 120s Stale Data Fallback</div>
-        <p style="font-size:0.85rem; color:#64748B; margin:0;">
+    <div style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:4px; padding:16px;">
+        <div style="font-weight:600; color:#14281F; margin-bottom:8px;">3. 120s Stale Data Fallback</div>
+        <p style="font-size:0.875rem; color:#5C6E64; margin:0; line-height:1.5;">
             If edge camera frames cease for &gt; 120 seconds, the segment automatically marks <code>data_source = FALLBACK_TYPICAL</code> and falls back to baseline historical speeds.
         </p>
     </div>

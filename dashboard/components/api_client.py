@@ -11,7 +11,7 @@ BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8080/api")
 VISION_URL  = os.getenv("VISION_URL",  "http://localhost:8000")
 
 
-@st.cache_data(ttl=2)
+@st.cache_data(ttl=2, show_spinner=False)
 def get_backend_health():
     try:
         r = requests.get(f"{BACKEND_URL}/health", timeout=0.8)
@@ -20,7 +20,7 @@ def get_backend_health():
         return None
 
 
-@st.cache_data(ttl=2)
+@st.cache_data(ttl=2, show_spinner=False)
 def get_traffic_current():
     try:
         r = requests.get(f"{BACKEND_URL}/traffic/current", timeout=1.0)
@@ -29,7 +29,7 @@ def get_traffic_current():
         return []
 
 
-@st.cache_data(ttl=15)
+@st.cache_data(ttl=15, show_spinner=False)
 def get_roads():
     try:
         r = requests.get(f"{BACKEND_URL}/roads", timeout=1.0)
@@ -38,7 +38,7 @@ def get_roads():
         return []
 
 
-@st.cache_data(ttl=5)
+@st.cache_data(ttl=5, show_spinner=False)
 def get_ambulances():
     try:
         r = requests.get(f"{BACKEND_URL}/ambulances", timeout=1.0)
@@ -47,7 +47,7 @@ def get_ambulances():
         return []
 
 
-@st.cache_data(ttl=15)
+@st.cache_data(ttl=15, show_spinner=False)
 def get_hospitals():
     try:
         r = requests.get(f"{BACKEND_URL}/hospitals", timeout=1.0)
@@ -56,7 +56,7 @@ def get_hospitals():
         return []
 
 
-@st.cache_data(ttl=2)
+@st.cache_data(ttl=2, show_spinner=False)
 def get_trips():
     try:
         r = requests.get(f"{BACKEND_URL}/trips", timeout=1.0)
@@ -136,7 +136,7 @@ def simulation_control(action: str):
     return r.json() if r.status_code == 200 else {"error": r.text}
 
 
-@st.cache_data(ttl=3)
+@st.cache_data(ttl=3, show_spinner=False)
 def get_simulation_status():
     try:
         r = requests.get(f"{BACKEND_URL}/simulation/status", timeout=0.8)
@@ -168,7 +168,7 @@ def signal_override(junction_id: str):
     return r.json() if r.status_code == 200 else {"error": r.text}
 
 
-@st.cache_data(ttl=10)
+@st.cache_data(ttl=10, show_spinner=False)
 def get_evaluation_summary():
     try:
         r = requests.get(f"{BACKEND_URL}/evaluation/summary", timeout=1.0)
@@ -177,7 +177,7 @@ def get_evaluation_summary():
         return {}
 
 
-@st.cache_data(ttl=2)
+@st.cache_data(ttl=2, show_spinner=False)
 def get_live_events(limit: int = 20):
     try:
         r = requests.get(f"{BACKEND_URL}/traffic/events?limit={limit}", timeout=0.8)
@@ -186,7 +186,7 @@ def get_live_events(limit: int = 20):
         return []
 
 
-@st.cache_data(ttl=2)
+@st.cache_data(ttl=2, show_spinner=False)
 def get_vision_health():
     try:
         r = requests.get(f"{VISION_URL}/health", timeout=0.8)
@@ -293,7 +293,7 @@ def connect_camera(stream_id: str, rtsp_url: str, segment_id: str,
     return {"status": "CONNECTED", "backend": backend, "vision": vision}
 
 
-@st.cache_data(ttl=2)
+@st.cache_data(ttl=2, show_spinner=False)
 def get_vision_streams():
     """List all active RTSP streams from vision-service."""
     try:

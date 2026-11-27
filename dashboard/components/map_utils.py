@@ -7,6 +7,9 @@ Karur District boundary, and all Hospitals, Trauma Centers & Clinics across Karu
 import folium
 from folium import plugins
 
+# Ambulance base: M. Kumarasamy College of Engineering, Thalavapalayam, Karur (OpenStreetMap)
+MKCE_LOCATION = [11.0544, 78.0486]
+
 # ============================================================================
 # KARUR DISTRICT COMPREHENSIVE HEALTHCARE DIRECTORY (HOSPITALS & CLINICS)
 # ============================================================================
@@ -405,7 +408,7 @@ def create_network_map(
     hospital_pos=None,
     show_hospitals=True,
     category_filter=None,
-    zoom_start=12,
+    zoom_start=11,
     center_coords=None,
     **kwargs
 ):
@@ -416,8 +419,8 @@ def create_network_map(
     """
     amb_coord = ambulance_pos if ambulance_pos is not None else ambulance_location
     # Center on Karur City / District Medical Hub
-    center_lat = center_coords[0] if center_coords else 10.9560
-    center_lon = center_coords[1] if center_coords else 78.0760
+    center_lat = center_coords[0] if center_coords else 11.0050
+    center_lon = center_coords[1] if center_coords else 78.0650
 
     m = folium.Map(
         location=[center_lat, center_lon],

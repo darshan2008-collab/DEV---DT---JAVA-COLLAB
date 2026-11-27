@@ -19,26 +19,29 @@ from components.api_client import (
     get_trip_route_updates, calculate_routes
 )
 from components.map_utils import create_network_map
+from components.icons import render_empty_state
+from components.interaction import confirm_destructive, technical_error
 
-st.set_page_config(page_title="Dispatcher Console", layout="wide")
+st.set_page_config(page_title="Dispatcher Console", layout="wide",
+    initial_sidebar_state="auto")
 st.markdown(GLOBAL_LIGHT_THEME_CSS, unsafe_allow_html=True)
 
 
 # Executive Header
 header_html = render_header(
     "Emergency Dispatcher Operations Console",
-    "Central Mission Dispatch, Live Fleet Monitoring, and Section 14 Protocol Demonstration",
+    "Mission dispatch, live fleet monitoring and the Section 14 protocol demonstration.",
     SVG_ROUTE
 )
 st.markdown(header_html, unsafe_allow_html=True)
 
 # Section 14 Automated Demonstration Block
 st.markdown(f"""
-<div style="background:#FFFFFF; border:1px solid #E2E8F0; border-left:4px solid #0284C7; border-radius:10px; padding:18px 22px; margin-bottom:20px; box-shadow:0 1px 3px rgba(0,0,0,0.04);">
-    <div style="display:flex; align-items:center; gap:8px; color:#0F172A; font-weight:700; font-size:1.1rem; margin-bottom:6px;">
-        <span style="color:#0284C7;">{SVG_PLAY}</span> Section 14 End-to-End Autonomous Demonstration Protocol
+<div style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:6px; padding:16px 24px; margin-bottom:24px; ">
+    <div style="display:flex; align-items:center; gap:8px; color:#14281F; font-weight:600; font-size:1.2rem; margin-bottom:8px; line-height:1.25;">
+        <span style="color:#0B5B3A;">{SVG_PLAY}</span> Section 14 End-to-End Autonomous Demonstration Protocol
     </div>
-    <p style="color:#64748B; font-size:0.9rem; margin:0 0 14px 0; line-height:1.5;">
+    <p style="color:#5C6E64; font-size:0.875rem; margin:0 0 16px 0; line-height:1.5;">
         Executes the documented project benchmark flow: 
         <strong>Dispatch</strong> &rarr; <strong>Route B Selected (12 min)</strong> &rarr; 
         <strong>Signal Priority Request</strong> &rarr; <strong>B2 Queue Injected (26 min)</strong> &rarr; 
@@ -48,7 +51,7 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-if st.button("RUN EMERGENCY NAVIGATION DEMONSTRATION (SECTION 14 FLOW)", type="primary", use_container_width=True):
+if st.button("Run emergency navigation demonstration (Section 14 flow)", type="primary", use_container_width=True):
     prog_bar = st.progress(0, text="Initializing Emergency Demonstration Sequence...")
 
     # Step 1: Initialize
@@ -122,21 +125,24 @@ with col_form:
 
     with st.form("dispatch_form"):
         st.markdown("**Origin Location:** Source S (Central Dispatch Station)")
-        selected_amb = st.selectbox("Select Available Vehicle:", list(amb_opts.keys()) if amb_opts else ["No vehicles available"])
-        selected_hosp = st.selectbox("Select Receiving Hospital (Dispatcher Choice):", list(hosp_opts.keys()) if hosp_opts else ["Karur District GH (8 beds free)"])
+        selected_amb = st.selectbox("Ambulance", list(amb_opts.keys()) if amb_opts else ["No vehicles available"])
+        selected_hosp = st.selectbox("Receiving hospital", list(hosp_opts.keys()) if hosp_opts else ["Karur District GH (8 beds free)"])
 
-        dispatch_btn = st.form_submit_button("Confirm Mission & Dispatch", type="primary", use_container_width=True)
+        dispatch_btn = st.form_submit_button("Dispatch mission", type="primary", use_container_width=True)
         if dispatch_btn:
             if not amb_opts:
-                st.error("No vehicles currently in AVAILABLE state.")
+                st.error("No ambulance is available to dispatch. Wait for a unit to return to service, then try again.")
             else:
                 a_id = amb_opts[selected_amb]
                 h_id = hosp_opts[selected_hosp]
                 res = create_trip(a_id, h_id, "S", "H")
                 if "error" in res:
-                    st.error(f"Dispatch failed: {res['error']}")
+                    technical_error("We couldn't create the mission. Check that the backend is running, then try again.", str(res["error"]))
                 else:
-                    st.success(f"Mission {res['id']} created. Initial Route: {res.get('selected_route')} (ETA {res.get('initial_eta_minutes'):.1f} min)")
+                    route = res.get("selected_route", res.get("selectedRoute", "the recommended route"))
+                    eta = res.get("initial_eta_minutes", res.get("initialEtaMinutes"))
+                    eta_text = f" ETA {eta:.1f} min." if isinstance(eta, (int, float)) else ""
+                    st.toast(f"Mission {res['id']} created on {route}.{eta_text}")
                     st.rerun()
 
 with col_map:
@@ -178,27 +184,46 @@ if active_trips:
     st.markdown(f"**Mission Operations Controls for <code>{t_id}</code>:**", unsafe_allow_html=True)
     b1, b2, b3, b4, b5 = st.columns(5)
     with b1:
-        if st.button("Start Mission", disabled=(t_st != "CREATED"), use_container_width=True):
+        if st.button("Start mission", disabled=(t_st != "CREATED"), use_container_width=True):
             trip_action(t_id, "start")
             st.rerun()
     with b2:
-        if st.button("Pause Mission", disabled=(t_st != "ACTIVE"), use_container_width=True):
+        if st.button("Pause mission", disabled=(t_st != "ACTIVE"), use_container_width=True):
             trip_action(t_id, "pause")
             st.rerun()
     with b3:
-        if st.button("Resume Mission", disabled=(t_st != "PAUSED"), use_container_width=True):
+        if st.button("Resume mission", disabled=(t_st != "PAUSED"), use_container_width=True):
             trip_action(t_id, "resume")
             st.rerun()
     with b4:
-        if st.button("Complete Mission", disabled=(t_st not in ["ACTIVE", "PAUSED"]), use_container_width=True):
+        if st.button("Complete mission", disabled=(t_st not in ["ACTIVE", "PAUSED"]), use_container_width=True):
             trip_action(t_id, "complete")
             st.rerun()
     with b5:
-        if st.button("Cancel Mission", disabled=(t_st in ["COMPLETED", "CANCELLED"]), use_container_width=True):
-            trip_action(t_id, "cancel")
-            st.rerun()
+        def _cancel_mission(mission_id=t_id):
+            trip_action(mission_id, "cancel")
+            st.toast(f"Mission {mission_id} cancelled.")
+
+        confirm_destructive(
+            "Cancel mission",
+            key=f"cancel_{t_id}",
+            title=f'Cancel mission "{t_id}"?',
+            body=f"This stops {t_id}, releases the ambulance and ends signal priority along its corridor. A cancelled mission can't be resumed.",
+            confirm_label="Cancel mission",
+            keep_label="Keep mission",
+            on_confirm=_cancel_mission,
+            disabled=(t_st in ["COMPLETED", "CANCELLED"]),
+        )
 else:
-    st.info("No active emergency missions currently in transit.")
+    st.markdown(
+        render_empty_state(
+            "No active missions",
+            "Dispatch a mission to track its ambulance, route and ETA here.",
+            "Dispatch a mission",
+            "#dispatch-new-mission",
+        ),
+        unsafe_allow_html=True,
+    )
 
 st.divider()
 
@@ -224,4 +249,12 @@ if all_trips:
         ])
         st.dataframe(up_df, use_container_width=True)
     else:
-        st.caption("No re-routing events logged for this mission.")
+        st.markdown(
+            render_empty_state(
+                "No route changes yet",
+                "A mission is re-routed when congestion makes another corridor faster. Apply a traffic scenario to see it happen.",
+                "Apply a traffic scenario",
+                "/System_Settings",
+            ),
+            unsafe_allow_html=True,
+        )

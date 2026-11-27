@@ -20,7 +20,8 @@ import requests
 st.set_page_config(
     page_title="Academic Benchmark Evaluation",
     page_icon="B",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="auto"
 )
 
 st.markdown(GLOBAL_LIGHT_THEME_CSS, unsafe_allow_html=True)
@@ -28,14 +29,20 @@ st.markdown(GLOBAL_LIGHT_THEME_CSS, unsafe_allow_html=True)
 st.markdown(
     render_header(
         "Academic Benchmark Evaluation & Algorithm Comparison",
-        "Performance Verification | Dynamic AI Route Optimization (Dijkstra + A*) vs Static Shortest-Path Baseline",
+        "Dynamic AI route optimization (Dijkstra + A*) compared with a static shortest-path baseline.",
         SVG_CHART
     ),
     unsafe_allow_html=True
 )
 
+from components.icons import render_skeleton
+_skeleton = st.empty()
+_skeleton.markdown(render_skeleton(4, height=120), unsafe_allow_html=True)
+
 # Fetch Evaluation Summary from backend or use validated benchmark records
 eval_summary = get_evaluation_summary()
+
+_skeleton.empty()
 
 # Benchmark Scenario Data (Synthesized from academic test-suite in project specification)
 benchmarks = [
@@ -121,19 +128,19 @@ fig.add_trace(go.Bar(
     x=df_bench["Scenario"],
     y=df_bench["Static Baseline (min)"],
     name="Static Distance Baseline (Dijkstra Distance Only)",
-    marker_color="#94A3B8"
+    marker_color="#8A9A90"
 ))
 fig.add_trace(go.Bar(
     x=df_bench["Scenario"],
     y=df_bench["Dynamic AI Route (min)"],
     name="Dynamic AI Optimization (Vision Speed + Signal Delay)",
-    marker_color="#0284C7"
+    marker_color="#0B5B3A"
 ))
 
 fig.update_layout(
     plot_bgcolor="#FFFFFF",
     paper_bgcolor="#FFFFFF",
-    font=dict(family="Inter, sans-serif", color="#0F172A"),
+    font=dict(family="Barlow, sans-serif", color="#14281F"),
     barmode="group",
     height=340,
     margin=dict(l=20, r=20, t=30, b=20),
@@ -153,7 +160,7 @@ col_dl1, col_dl2 = st.columns([2, 4])
 with col_dl1:
     csv_bytes = df_bench.to_csv(index=False).encode('utf-8')
     st.download_button(
-        label="Download Benchmark Evaluation CSV",
+        label="Download benchmark evaluation CSV",
         data=csv_bytes,
         file_name="smart_ambulance_benchmark_evaluation.csv",
         mime="text/csv"
@@ -169,9 +176,9 @@ c1, c2, c3 = st.columns(3)
 
 with c1:
     st.markdown("""
-    <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:16px;">
-        <div style="font-weight:700; color:#0F172A; margin-bottom:8px;">1. Hysteresis Threshold (1.0 Min)</div>
-        <p style="font-size:0.85rem; color:#475569; margin:0;">
+    <div style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:4px; padding:16px;">
+        <div style="font-weight:600; color:#14281F; margin-bottom:8px;">1. Hysteresis Threshold (1.0 Min)</div>
+        <p style="font-size:0.875rem; color:#4B5F55; margin:0; line-height:1.5;">
             To eliminate route flutter and driver confusion, an alternate route is only recommended if it provides at least <b>&ge; 1.0 minute</b> of verifiable travel time improvement over the active path.
         </p>
     </div>
@@ -179,9 +186,9 @@ with c1:
 
 with c2:
     st.markdown("""
-    <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:16px;">
-        <div style="font-weight:700; color:#0F172A; margin-bottom:8px;">2. Turn Penalty & Corridor Bias</div>
-        <p style="font-size:0.85rem; color:#475569; margin:0;">
+    <div style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:4px; padding:16px;">
+        <div style="font-weight:600; color:#14281F; margin-bottom:8px;">2. Turn Penalty & Corridor Bias</div>
+        <p style="font-size:0.875rem; color:#4B5F55; margin:0; line-height:1.5;">
             A 0.35-minute turning penalty is factored into Dijkstra weights to prevent tortuous zig-zag paths through tight neighborhood alleys, preserving high-speed arterial momentum.
         </p>
     </div>
@@ -189,9 +196,9 @@ with c2:
 
 with c3:
     st.markdown("""
-    <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:16px;">
-        <div style="font-weight:700; color:#0F172A; margin-bottom:8px;">3. Graceful Degraded Fallback</div>
-        <p style="font-size:0.85rem; color:#475569; margin:0;">
+    <div style="background:#FFFFFF; border:1px solid #D5DCD6; border-radius:4px; padding:16px;">
+        <div style="font-weight:600; color:#14281F; margin-bottom:8px;">3. Graceful Degraded Fallback</div>
+        <p style="font-size:0.875rem; color:#4B5F55; margin:0; line-height:1.5;">
             In scenarios where edge camera feeds or MQTT networks become partitioned, the optimizer automatically switches to static typical speeds without interrupting in-flight emergency routing.
         </p>
     </div>
