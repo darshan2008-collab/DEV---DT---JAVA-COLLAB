@@ -20,7 +20,23 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
-from app.rtsp_manager import rtsp_manager
+
+def _load_env_file():
+    """Load vision-service/.env (git-ignored) so camera/ESP32 settings persist across restarts."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, _, val = line.partition("=")
+                os.environ.setdefault(key.strip(), val.strip().strip('"').strip("'"))
+
+
+_load_env_file()  # must run before rtsp_manager reads its settings
+
+from app.rtsp_manager import rtsp_manager  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("vision-service")
@@ -64,17 +80,14 @@ model_load_error = None
 
 try:
     from ultralytics import YOLO
-    if os.path.exists(MODEL_PATH):
-        try:
-            model = YOLO(MODEL_PATH)
-            model_loaded = True
-            logger.info("YOLO model loaded successfully from %s", MODEL_PATH)
-        except Exception as e:
-            model_load_error = str(e)
-            logger.warning("Could not load YOLO model: %s. Running in REPLAY/SIMULATION mode.", e)
-    else:
-        model_load_error = f"Model weights not found locally at {MODEL_PATH}. Running in REPLAY/SIMULATION mode."
-        logger.info(model_load_error)
+    try:
+        # Ultralytics downloads standard weights (e.g. yolov8n.pt) automatically when missing.
+        model = YOLO(MODEL_PATH)
+        model_loaded = True
+        logger.info("YOLO model loaded successfully from %s", MODEL_PATH)
+    except Exception as e:
+        model_load_error = str(e)
+        logger.warning("Could not load YOLO model: %s. Running in REPLAY/SIMULATION mode.", e)
 except Exception as e:
     model_load_error = str(e)
     logger.warning("Ultralytics library failed to initialize: %s", e)
@@ -494,7 +507,7 @@ def stream_mjpeg(stream_id: str):
                     + ph_jpeg.tobytes()
                     + b"\r\n"
                 )
-            time.sleep(0.1)  # ~10 FPS to browser
+            time.sleep(0.04)  # ~25 FPS to browser
 
     return _StreamingResponse(
         frame_generator(),
@@ -506,12 +519,14 @@ def stream_mjpeg(stream_id: str):
 @app.on_event("startup")
 async def register_demo_streams():
     """Auto-register single reference RTSP demo camera for evaluation."""
+    # Real IP camera: set CAMERA_RTSP_URL, e.g. rtsp://user:pass@192.168.1.108:554/<path>
+    cam_url = os.getenv("CAMERA_RTSP_URL", "").strip()
     demo_cams = [
         {
             "stream_id": "CAM-J2",
-            "rtsp_url": "0",
+            "rtsp_url": cam_url or "0",
             "segment_id": "B2",
-            "label": "Junction 2 - Central Boulevard",
+            "label": "Junction 2 - Central Boulevard" + (" (IP camera)" if cam_url else " (webcam demo)"),
             "fps_sample": 3,
         }
     ]
@@ -520,7 +535,7 @@ async def register_demo_streams():
             rtsp_manager.register(**cam)
         except Exception as e:
             logger.warning("Could not auto-register demo stream %s: %s", cam["stream_id"], e)
-    logger.info("Single reference demo RTSP stream registered (CAM-J2)")
+    logger.info("Camera stream CAM-J2 registered (%s)", "IP camera" if os.getenv("CAMERA_RTSP_URL") else "webcam demo")
 
 
 if __name__ == "__main__":

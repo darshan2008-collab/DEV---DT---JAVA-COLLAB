@@ -6,6 +6,7 @@ and publish detection telemetry to the Spring Boot backend.
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import os
 import cv2
@@ -15,6 +16,35 @@ from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 
 logger = logging.getLogger("rtsp-manager")
+
+# Force RTSP over TCP (reliable on Wi-Fi/LAN IP cameras) before any VideoCapture is opened.
+os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp|stimeout;5000000")
+
+# Slow network calls (backend POST, ESP32 HTTP) run here so they never stall detection.
+_io_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="vision-io")
+
+# Inference settings. DEVICE=auto uses the GPU (CUDA) when PyTorch can see one.
+IMGSZ = int(os.getenv("IMGSZ", "640"))
+CONF_THRESHOLD = float(os.getenv("CONF_THRESHOLD", "0.35"))
+
+
+def _resolve_device() -> str:
+    want = os.getenv("DEVICE", "auto").strip().lower()
+    if want != "auto":
+        return want
+    try:
+        import torch
+        return "cuda:0" if torch.cuda.is_available() else "cpu"
+    except Exception:
+        return "cpu"
+
+
+DEVICE = _resolve_device()
+USE_HALF = DEVICE.startswith("cuda")  # FP16 roughly doubles GPU throughput
+logger.info("Inference device: %s (half=%s, imgsz=%d)", DEVICE, USE_HALF, IMGSZ)
+
+# Optional: drive the ESP32 junction signal from detections (e.g. http://192.168.4.1).
+ESP32_URL = os.getenv("ESP32_URL", "").rstrip("/")
 
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8080/api")
 METERS_PER_PIXEL_DEFAULT = float(os.getenv("METERS_PER_PIXEL", "0.05"))
@@ -56,6 +86,7 @@ class RTSPStreamState:
         # Latest annotated frame (numpy array) for MJPEG serving
         self.latest_frame: Optional[np.ndarray] = None
         self.latest_frame_lock = threading.Lock()
+        self._latest_jpeg: Optional[bytes] = None  # encoded once per processed frame
 
         # Latest metrics
         self.metrics: Dict[str, Any] = {
@@ -88,7 +119,7 @@ class RTSPStreamState:
             name=f"rtsp-{self.stream_id}"
         )
         self._thread.start()
-        logger.info("RTSP worker started for stream %s → %s", self.stream_id, self.rtsp_url)
+        logger.info("RTSP worker started for stream %s → %s", self.stream_id, self.rtsp_url.split("@")[-1])
 
     def stop(self):
         """Signal the worker to stop and wait for it."""
@@ -101,11 +132,7 @@ class RTSPStreamState:
     def get_latest_jpeg(self) -> Optional[bytes]:
         """Return the latest annotated frame as JPEG bytes, or None."""
         with self.latest_frame_lock:
-            if self.latest_frame is None:
-                return None
-            _, jpeg = cv2.imencode(".jpg", self.latest_frame,
-                                   [cv2.IMWRITE_JPEG_QUALITY, 70])
-            return jpeg.tobytes()
+            return self._latest_jpeg
 
     def get_metrics(self) -> Dict[str, Any]:
         with self.metrics_lock:
@@ -116,73 +143,93 @@ class RTSPStreamState:
             self.metrics.update(kwargs)
             self.metrics["last_updated"] = datetime.now(timezone.utc).isoformat()
 
+    def _set_frame(self, frame: np.ndarray):
+        """Store an annotated frame and encode its JPEG once (shared by all viewers)."""
+        view = frame
+        if frame.shape[1] > 1280:  # keep the browser feed light
+            scale = 1280 / frame.shape[1]
+            view = cv2.resize(frame, (1280, int(frame.shape[0] * scale)))
+        ok, jpeg = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        with self.latest_frame_lock:
+            self.latest_frame = frame
+            if ok:
+                self._latest_jpeg = jpeg.tobytes()
+
+    def _grab_loop(self, cap, slot: dict, stop: threading.Event):
+        """Read the camera as fast as it delivers so the buffer never backs up."""
+        failures = 0
+        while not stop.is_set() and not self._stop_event.is_set():
+            ret, frame = cap.read()
+            if not ret:
+                failures += 1
+                if failures > 30:
+                    slot["dead"] = True
+                    return
+                time.sleep(0.05)
+                continue
+            failures = 0
+            with slot["lock"]:
+                slot["frame"] = frame
+                slot["seq"] += 1
+
     def _worker(self, model, model_loaded: bool):
-        """Main RTSP reading + detection loop."""
+        """Reconnecting loop: a grabber thread feeds the newest frame to detection."""
         reconnect_count = 0
-        frame_idx = 0
+        frames_done = 0
+        last_post = 0.0
 
         while not self._stop_event.is_set() and self.enabled:
             cap = None
+            stop_grab = threading.Event()
             try:
-                logger.info("[%s] Connecting to RTSP: %s", self.stream_id, self.rtsp_url)
+                logger.info("[%s] Connecting to RTSP: %s", self.stream_id,
+                            self.rtsp_url.split("@")[-1])
                 target = int(self.rtsp_url.strip()) if self.rtsp_url.strip().isdigit() else self.rtsp_url
-                cap = cv2.VideoCapture(target)
-                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # Minimize latency
-
+                cap = (cv2.VideoCapture(target) if isinstance(target, int)
+                       else cv2.VideoCapture(target, cv2.CAP_FFMPEG))
+                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
                 if not cap.isOpened():
-                    raise ConnectionError(f"Cannot open RTSP stream: {self.rtsp_url}")
+                    raise ConnectionError("Cannot open camera stream")
 
                 self._update_metrics(status="STREAMING", error=None,
                                      reconnect_count=reconnect_count)
-                consecutive_failures = 0
+                slot = {"frame": None, "seq": 0, "dead": False, "lock": threading.Lock()}
+                threading.Thread(target=self._grab_loop, args=(cap, slot, stop_grab),
+                                 daemon=True, name=f"grab-{self.stream_id}").start()
 
+                seen = 0
                 while not self._stop_event.is_set() and self.enabled:
-                    ret, frame = cap.read()
-                    if not ret:
-                        consecutive_failures += 1
-                        if consecutive_failures > 30:
-                            logger.warning("[%s] Too many read failures, reconnecting.", self.stream_id)
-                            break
-                        time.sleep(0.1)
+                    if slot["dead"]:
+                        logger.warning("[%s] Stream stalled, reconnecting.", self.stream_id)
+                        break
+                    with slot["lock"]:
+                        seq, frame = slot["seq"], slot["frame"]
+                    if frame is None or seq == seen:
+                        time.sleep(0.005)
                         continue
+                    seen = seq  # older frames in between are dropped on purpose
 
-                    consecutive_failures = 0
-                    frame_idx += 1
+                    frames_done += 1
+                    annotated, metrics = self._run_detection(frame, model, model_loaded, frames_done)
+                    self._set_frame(annotated)
+                    self._update_metrics(frames_processed=frames_done, **metrics)
+                    _io_pool.submit(self._drive_esp32, metrics.get("crowd_alert", "NORMAL"))
 
-                    # Only process every Nth frame to control load
-                    if frame_idx % self.fps_sample != 0:
-                        # Still update latest_frame for smooth MJPEG
-                        with self.latest_frame_lock:
-                            self.latest_frame = frame.copy()
-                        continue
-
-                    annotated_frame, metrics = self._run_detection(
-                        frame, model, model_loaded, frame_idx
-                    )
-
-                    with self.latest_frame_lock:
-                        self.latest_frame = annotated_frame
-
-                    self._update_metrics(
-                        frames_processed=frame_idx,
-                        **metrics
-                    )
-
-                    # Post observation to Java backend every 5 processed frames
-                    if frame_idx % (self.fps_sample * 5) == 0:
-                        self._post_observation(metrics)
+                    if time.time() - last_post >= 2.0:
+                        last_post = time.time()
+                        _io_pool.submit(self._post_observation, dict(metrics))
 
             except Exception as e:
                 logger.error("[%s] RTSP worker error: %s", self.stream_id, e)
                 self._update_metrics(status="RECONNECTING", error=str(e))
                 reconnect_count += 1
             finally:
+                stop_grab.set()
                 if cap:
                     cap.release()
 
             if not self._stop_event.is_set() and self.enabled:
-                # Back-off reconnect: 5s initially, max 30s
-                wait = min(5 * reconnect_count, 30)
+                wait = min(5 * max(reconnect_count, 1), 30)
                 logger.info("[%s] Reconnecting in %ds (attempt %d)...",
                             self.stream_id, wait, reconnect_count)
                 self._stop_event.wait(timeout=wait)
@@ -206,8 +253,10 @@ class RTSPStreamState:
 
         if model_loaded and model is not None:
             try:
-                results = model.track(annotated, persist=True,
-                                      tracker="bytetrack.yaml", verbose=False)
+                results = model.track(frame, persist=True, tracker="bytetrack.yaml",
+                                      device=DEVICE, half=USE_HALF, imgsz=IMGSZ,
+                                      conf=CONF_THRESHOLD,
+                                      classes=list(COCO_DETECTION_CLASSES), verbose=False)
                 for r in results:
                     if r.boxes is None:
                         continue
@@ -342,6 +391,21 @@ class RTSPStreamState:
             "confidence": confidence,
             "status": "STREAMING",
         }
+
+    def _drive_esp32(self, crowd_alert: str):
+        """Mirror pedestrian crowd level to the ESP32 junction (opt-in via ESP32_URL)."""
+        if not ESP32_URL:
+            return
+        color = {"NORMAL": "GREEN", "CAUTION": "YELLOW", "HIGH_CONGESTION": "RED"}.get(crowd_alert)
+        now = time.time()
+        if color is None or color == getattr(self, "_esp_last", None) or now - getattr(self, "_esp_t", 0) < 3:
+            return
+        self._esp_t = now
+        try:
+            requests.get(f"{ESP32_URL}/set", params={"color": color}, timeout=1.0)
+            self._esp_last = color
+        except Exception as e:
+            logger.debug("[%s] ESP32 unreachable: %s", self.stream_id, e)
 
     def _post_observation(self, metrics: Dict[str, Any]):
         """POST detection telemetry to Java backend /api/observations."""

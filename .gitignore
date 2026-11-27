@@ -65,3 +65,7 @@ data/models/*
 .gradle/
 build/
 
+
+# Local secrets / settings
+.env
+*.pt
