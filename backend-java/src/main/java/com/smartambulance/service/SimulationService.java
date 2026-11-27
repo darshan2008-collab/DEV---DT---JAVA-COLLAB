@@ -222,9 +222,9 @@ public class SimulationService {
             // Interpolate GPS coordinates between origin and hospital
             ambulanceRepository.findById(trip.getAmbulanceId()).ifPresent(amb -> {
                 double progress = 1.0 - (newRemaining / Math.max(1.0, (trip.getRemainingDistanceKm() + 0.1)));
-                // S: (10.9400, 78.0700), H: (10.9700, 78.0800)
-                double lat = 10.9400 + (10.9700 - 10.9400) * Math.min(1.0, progress);
-                double lon = 78.0700 + (78.0800 - 78.0700) * Math.min(1.0, progress);
+                // Start: M. Kumarasamy College of Engineering (11.0544, 78.0486), H: (10.9700, 78.0800)
+                double lat = 11.0544 + (10.9700 - 11.0544) * Math.min(1.0, progress);
+                double lon = 78.0486 + (78.0800 - 78.0486) * Math.min(1.0, progress);
                 amb.setCurrentLat(lat);
                 amb.setCurrentLon(lon);
                 amb.setSpeedKmph(45.0);
