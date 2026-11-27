@@ -13,6 +13,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -38,10 +41,26 @@ public class MainActivity extends AppCompatActivity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Vibrator vibrator;
 
+    /** targetSdk 35 draws edge to edge: keep the navy header behind the status bar but push its text below it. */
+    private void applySystemBarInsets() {
+        final View root = findViewById(R.id.rootLayout);
+        final View header = findViewById(R.id.headerLayout);
+        final int padL = header.getPaddingLeft(), padT = header.getPaddingTop();
+        final int padR = header.getPaddingRight(), padB = header.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            header.setPadding(padL + bars.left, padT + bars.top, padR + bars.right, padB);
+            v.setPadding(0, 0, 0, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        applySystemBarInsets();
 
         vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
 
